@@ -3,6 +3,7 @@ package com.example.qwen3chat
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * QwenModel - Wrapper for running quantized Qwen3-4B model on Android
@@ -14,7 +15,8 @@ import java.io.File
  * - MediaPipe LLM Inference
  * - Or custom JNI bindings to a C++ inference engine
  * 
- * The model files should be placed in the app's assets folder or downloaded to external storage.
+ * The model file should be placed in app/src/main/assets/ before building.
+ * It will be automatically bundled into the APK and copied to internal storage on first launch.
  * Recommended quantization: Q4_K_M or Q5_K_M (GGUF format) for best balance of quality and size.
  */
 class QwenModel(private val context: Context) {
@@ -22,6 +24,7 @@ class QwenModel(private val context: Context) {
     companion object {
         private const val TAG = "QwenModel"
         private const val MODEL_FILE_NAME = "qwen3-4b-q4_k_m.gguf"
+        private const val MODEL_ASSET_PATH = "qwen3-4b-q4_k_m.gguf"
     }
 
     private var modelLoaded = false
@@ -32,28 +35,25 @@ class QwenModel(private val context: Context) {
     }
 
     /**
-     * Load the quantized Qwen3-4B model from assets or external storage
+     * Load the quantized Qwen3-4B model from assets
+     * Copies from APK assets to internal storage on first launch
      */
     private fun loadModel() {
         try {
-            // Check if model exists in external storage
-            val modelFile = File(context.getExternalFilesDir(null), MODEL_FILE_NAME)
+            val modelFile = File(context.filesDir, MODEL_FILE_NAME)
+            
+            // If model doesn't exist in internal storage, copy from assets
+            if (!modelFile.exists()) {
+                Log.i(TAG, "Model not found in internal storage, copying from assets...")
+                copyModelFromAssets(modelFile)
+            }
             
             if (!modelFile.exists()) {
-                // Try to copy from assets (note: assets have size limits, 
-                // for large models you should download from URL)
-                Log.w(TAG, "Model file not found. Please place $MODEL_FILE_NAME in app's external storage")
-                Log.w(TAG, "Expected path: ${modelFile.absolutePath}")
-                Log.w(TAG, "Download quantized Qwen3-4B GGUF model from HuggingFace and place it there")
+                Log.e(TAG, "Model file not found after copying from assets!")
                 return
             }
 
             modelPath = modelFile.absolutePath
-            
-            // Initialize native inference engine
-            // This is where you would call JNI methods to load the model
-            // Example: nativeLoadModel(modelPath)
-            
             modelLoaded = true
             Log.i(TAG, "Model loaded successfully from: $modelPath")
             
@@ -64,11 +64,39 @@ class QwenModel(private val context: Context) {
     }
 
     /**
+     * Copy the model file from APK assets to internal storage
+     * This runs once on first launch
+     */
+    private fun copyModelFromAssets(targetFile: File) {
+        context.assets.open(MODEL_ASSET_PATH).use { input ->
+            FileOutputStream(targetFile).use { output ->
+                val buffer = ByteArray(8192)
+                var bytesRead: Int
+                var totalBytesRead = 0L
+                
+                Log.i(TAG, "Copying model from assets to internal storage...")
+                
+                while (input.read(buffer).also { bytesRead = it } != -1) {
+                    output.write(buffer, 0, bytesRead)
+                    totalBytesRead += bytesRead
+                    
+                    // Log progress every 100MB
+                    if (totalBytesRead % (100 * 1024 * 1024) < 8192) {
+                        Log.i(TAG, "Copied ${totalBytesRead / 1024 / 1024} MB...")
+                    }
+                }
+            }
+        }
+        
+        Log.i(TAG, "Model copied successfully from assets")
+    }
+
+    /**
      * Generate a response for the given input prompt
      */
     fun generate(prompt: String): String {
         if (!modelLoaded) {
-            return "Model not loaded. Please ensure the quantized Qwen3-4B GGUF file is placed in the app's storage."
+            return "Model not loaded. Please ensure the model file exists in assets/ and rebuild the APK."
         }
 
         try {
@@ -109,22 +137,18 @@ $userMessage<|im_end|>
     private fun generatePlaceholderResponse(prompt: String): String {
         return """This is a placeholder response. To enable actual Qwen3-4B inference:
 
-1. Download a quantized Qwen3-4B model in GGUF format (Q4_K_M recommended)
-   - Available on HuggingFace from various quantization providers
-   
-2. Place the model file (qwen3-4b-q4_k_m.gguf) in:
-   /sdcard/Android/data/com.example.qwen3chat/files/
+1. The model file has been bundled inside the APK!
 
-3. Integrate with an inference engine:
-   - Option A: MLC LLM (recommended for mobile)
+2. Now integrate with an inference engine:
+   - Option A: MLC LLM (recommended for mobile) - https://mlc.ai/mlc-llm/
    - Option B: llama.cpp with Android NDK
    - Option C: MediaPipe LLM Inference API
 
-4. Implement native methods in C++ and expose via JNI
+3. Implement native methods in C++ and expose via JNI
 
 Your message was: "$prompt"
 
-The app is configured but needs the actual model file and native inference library."" .trimIndent()
+The app has the model bundled. Next step: integrate a GGUF inference engine!""".trimIndent()
     }
 
     /**
