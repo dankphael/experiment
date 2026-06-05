@@ -39,6 +39,11 @@ android {
     buildFeatures {
         viewBinding = true
     }
+    
+    // Disable compression for GGUF model files to support large files (>100MB)
+    aaptOptions {
+        noCompress("gguf")
+    }
 }
 
 dependencies {
@@ -48,6 +53,9 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-ktx:1.8.2")
+    
+    // OkHttp for downloading the model file
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     
     // MLX / LLM inference dependencies (using MLC LLM or similar)
     // For Qwen3-4B quantized, we'll use a simple approach with model loading
