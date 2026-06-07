@@ -89,37 +89,7 @@ class QwenModel(private val context: Context) {
             return "Model not loaded. Please wait for the download to complete."
         }
 
-        try {
-            val formattedPrompt = formatPrompt(prompt)
-
-            return generatePlaceholderResponse(prompt)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error generating response", e)
-            return "Error: ${e.message}"
-        }
-    }
-
-    private fun formatPrompt(userMessage: String): String {
-        return """<|im_start|>system
-You are Qwen3-4B, a helpful AI assistant.<|im_end|>
-<|im_start|>user
-$userMessage<|im_end|>
-<|im_start|>assistant
-""".trimIndent()
-    }
-
-    private fun generatePlaceholderResponse(prompt: String): String {
-        return """This is a placeholder response. To enable actual Qwen3-4B inference:
-
-1. Integrate with an inference engine:
-   - Option A: MLC LLM (recommended for mobile) - https://mlc.ai/mlc-llm/
-   - Option B: llama.cpp with Android NDK
-   - Option C: MediaPipe LLM Inference API
-
-2. Implement native methods in C++ and expose via JNI
-
-Your message was: "$prompt"
-
-The model has been downloaded. Next step: integrate a GGUF inference engine!""".trimIndent()
+        // TODO: Replace with actual native inference call (llama.cpp / MLC LLM)
+        return "Inference engine not yet integrated. The model file is ready at: $modelPath"
     }
 }
