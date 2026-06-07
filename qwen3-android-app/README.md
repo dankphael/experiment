@@ -33,14 +33,40 @@ qwen3-android-app/
 └── settings.gradle.kts
 ```
 
-## Building
+## Building & Installing
+
+### Prerequisites
+- Android Studio (or just the Android SDK command-line tools)
+- JDK 17+
+
+### Build the APK
 
 ```bash
 cd qwen3-android-app
 ./gradlew assembleDebug
 ```
 
-Install the APK from `app/build/outputs/apk/debug/app-debug.apk`.
+The APK will be at `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Install on your phone
+
+**Option A: USB with ADB**
+```bash
+adb install app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Option B: Transfer manually**
+1. Copy the APK to your phone (USB, Google Drive, email it to yourself, etc.)
+2. On your phone, go to **Settings > Security** and enable **Install from Unknown Sources**
+3. Open the APK file and tap **Install**
+
+**Option C: Android Studio**
+1. Open the project in Android Studio
+2. Connect your phone via USB (enable USB Debugging in Developer Options)
+3. Click the **Run** button
+
+### First launch
+The app will download the model (~2.5GB) over WiFi on first launch. After that it works fully offline.
 
 ## Model
 
