@@ -13,27 +13,16 @@ class QwenModel(private val context: Context) {
     companion object {
         private const val TAG = "QwenModel"
         private const val MODEL_FILE_NAME = "qwen3.5-4b-q4_k_m.gguf"
-
         private const val MODEL_DOWNLOAD_URL = "https://huggingface.co/Jackrong/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-GGUF/resolve/main/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-Q4_K_M.gguf"
     }
 
-    private var modelLoaded = false
-    private var modelPath: String? = null
+    private var modelPtr: Long = 0
+
+    val isReady: Boolean get() = modelPtr != 0L
 
     fun isModelDownloaded(): Boolean {
         val modelFile = File(context.filesDir, MODEL_FILE_NAME)
         return modelFile.exists() && modelFile.length() > 0
-    }
-
-    fun loadModel() {
-        val modelFile = File(context.filesDir, MODEL_FILE_NAME)
-        if (!modelFile.exists()) {
-            Log.e(TAG, "Model file not found. Call downloadModel() first.")
-            return
-        }
-        modelPath = modelFile.absolutePath
-        modelLoaded = true
-        Log.i(TAG, "Model loaded successfully from: $modelPath")
     }
 
     fun downloadModel(onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit) {
@@ -47,7 +36,6 @@ class QwenModel(private val context: Context) {
 
         val requestBuilder = Request.Builder().url(MODEL_DOWNLOAD_URL)
 
-        // Support resuming a partial download
         if (partialFile.exists() && partialFile.length() > 0) {
             requestBuilder.header("Range", "bytes=${partialFile.length()}-")
             Log.i(TAG, "Resuming download from ${partialFile.length()} bytes")
@@ -84,12 +72,47 @@ class QwenModel(private val context: Context) {
         Log.i(TAG, "Model downloaded successfully")
     }
 
-    fun generate(prompt: String): String {
-        if (!modelLoaded) {
-            return "Model not loaded. Please wait for the download to complete."
+    fun loadModel() {
+        val modelFile = File(context.filesDir, MODEL_FILE_NAME)
+        if (!modelFile.exists()) {
+            throw IllegalStateException("Model file not found. Call downloadModel() first.")
         }
 
-        // TODO: Replace with actual native inference call (llama.cpp / MLC LLM)
-        return "Inference engine not yet integrated. The model file is ready at: $modelPath"
+        LlamaEngine.nativeInit()
+        modelPtr = LlamaEngine.nativeLoadModel(modelFile.absolutePath)
+
+        if (modelPtr == 0L) {
+            throw RuntimeException("Failed to load model into memory")
+        }
+
+        Log.i(TAG, "Model loaded into memory successfully")
+    }
+
+    fun generate(messages: List<ChatMessage>): String {
+        if (modelPtr == 0L) {
+            return "Model not loaded."
+        }
+
+        val prompt = buildPrompt(messages)
+        return LlamaEngine.nativeGenerate(modelPtr, prompt, 1024, 0.7f)
+    }
+
+    private fun buildPrompt(messages: List<ChatMessage>): String {
+        val sb = StringBuilder()
+        sb.append("<|im_start|>system\nYou are a helpful AI assistant.<|im_end|>\n")
+        for (msg in messages) {
+            val role = if (msg.isUser) "user" else "assistant"
+            sb.append("<|im_start|>$role\n${msg.text}<|im_end|>\n")
+        }
+        sb.append("<|im_start|>assistant\n")
+        return sb.toString()
+    }
+
+    fun close() {
+        if (modelPtr != 0L) {
+            LlamaEngine.nativeFreeModel(modelPtr)
+            modelPtr = 0
+        }
+        LlamaEngine.nativeCleanup()
     }
 }

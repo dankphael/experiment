@@ -1,0 +1,3 @@
+[submodule "qwen3-android-app/llama.cpp"]
+	path = qwen3-android-app/llama.cpp
+	url = https://github.com/ggerganov/llama.cpp.git

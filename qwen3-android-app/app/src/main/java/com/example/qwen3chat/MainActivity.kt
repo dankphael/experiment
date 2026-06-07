@@ -29,6 +29,11 @@ class MainActivity : AppCompatActivity() {
         initializeModel()
     }
 
+    override fun onDestroy() {
+        qwenModel?.close()
+        super.onDestroy()
+    }
+
     private fun setupRecyclerView() {
         chatAdapter = ChatAdapter(messages)
         binding.recyclerViewChat.layoutManager = LinearLayoutManager(this)
@@ -38,7 +43,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupClickListeners() {
         binding.buttonSend.setOnClickListener {
             val message = binding.editTextInput.text.toString().trim()
-            if (message.isNotEmpty()) {
+            if (message.isNotEmpty() && qwenModel?.isReady == true) {
                 addMessage(message, isUser = true)
                 binding.editTextInput.text?.clear()
                 generateResponse(message)
@@ -57,12 +62,30 @@ class MainActivity : AppCompatActivity() {
         qwenModel = model
 
         if (model.isModelDownloaded()) {
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) { model.loadModel() }
-                addMessage("Qwen3-4B loaded! How can I help you?", isUser = false)
-            }
+            loadModelIntoMemory(model)
         } else {
             downloadModel(model)
+        }
+    }
+
+    private fun loadModelIntoMemory(model: QwenModel) {
+        binding.downloadContainer.visibility = View.VISIBLE
+        binding.cardInput.visibility = View.GONE
+        binding.downloadProgressBar.isIndeterminate = true
+        binding.downloadStatusText.text = "Loading model into memory..."
+
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { model.loadModel() }
+                binding.downloadContainer.visibility = View.GONE
+                binding.cardInput.visibility = View.VISIBLE
+                addMessage("Ready! How can I help you?", isUser = false)
+            } catch (e: Exception) {
+                binding.downloadContainer.visibility = View.GONE
+                binding.cardInput.visibility = View.VISIBLE
+                Toast.makeText(this@MainActivity, "Failed to load model: ${e.message}", Toast.LENGTH_LONG).show()
+                addMessage("Failed to load model: ${e.message}", isUser = false)
+            }
         }
     }
 
@@ -83,33 +106,20 @@ class MainActivity : AppCompatActivity() {
                                 binding.downloadProgressBar.progress = progress
                                 val downloadedMB = bytesDownloaded / (1024 * 1024)
                                 val totalMB = totalBytes / (1024 * 1024)
-                                binding.downloadStatusText.text =
-                                    "Downloading model... ${downloadedMB}MB / ${totalMB}MB ($progress%)"
+                                binding.downloadStatusText.text = "Downloading model... ${downloadedMB}MB / ${totalMB}MB ($progress%)"
                             } else {
                                 val downloadedMB = bytesDownloaded / (1024 * 1024)
-                                binding.downloadStatusText.text =
-                                    "Downloading model... ${downloadedMB}MB"
+                                binding.downloadStatusText.text = "Downloading model... ${downloadedMB}MB"
                             }
                         }
                     }
-                    model.loadModel()
                 }
-
-                binding.downloadContainer.visibility = View.GONE
-                binding.cardInput.visibility = View.VISIBLE
-                addMessage("Qwen3-4B downloaded and loaded! How can I help you?", isUser = false)
+                loadModelIntoMemory(model)
             } catch (e: Exception) {
                 binding.downloadContainer.visibility = View.GONE
                 binding.cardInput.visibility = View.VISIBLE
-                Toast.makeText(
-                    this@MainActivity,
-                    "Download failed: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-                addMessage(
-                    "Failed to download model: ${e.message}\nPlease check your internet connection and restart the app.",
-                    isUser = false
-                )
+                Toast.makeText(this@MainActivity, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+                addMessage("Failed to download model: ${e.message}\nPlease check your internet connection and restart the app.", isUser = false)
             }
         }
     }
@@ -117,16 +127,18 @@ class MainActivity : AppCompatActivity() {
     private fun generateResponse(userMessage: String) {
         lifecycleScope.launch {
             binding.progressBar.visibility = View.VISIBLE
+            binding.buttonSend.isEnabled = false
 
             try {
                 val response = withContext(Dispatchers.IO) {
-                    qwenModel?.generate(userMessage) ?: "Model not loaded"
+                    qwenModel?.generate(messages) ?: "Model not loaded"
                 }
                 addMessage(response, isUser = false)
             } catch (e: Exception) {
-                addMessage("Error generating response: ${e.message}", isUser = false)
+                addMessage("Error: ${e.message}", isUser = false)
             } finally {
                 binding.progressBar.visibility = View.GONE
+                binding.buttonSend.isEnabled = true
             }
         }
     }
