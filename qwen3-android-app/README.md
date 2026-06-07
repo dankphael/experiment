@@ -1,33 +1,40 @@
 # Qwen3 Chat
 
-A personal AI assistant that runs entirely on your Android device. The app downloads a quantized Qwen3.5-4B model on first launch and runs inference locally — no cloud, no API keys, fully private.
+A personal AI assistant that runs entirely on your Android device. Install the APK, the model downloads automatically, and you're chatting — no cloud, no API keys, fully private.
 
 ## Features
 
-- Lightweight APK (~5MB) — the model downloads automatically on first launch
+- Lightweight APK — the ~2.5GB model downloads automatically on first launch
+- Real on-device inference powered by [llama.cpp](https://github.com/ggerganov/llama.cpp)
 - Runs fully offline after initial setup
 - Private by design — no data leaves your device
-- Clean Material Design chat interface
+- Multi-turn conversation with full chat history
 - Supports download resume if interrupted
 
 ## How It Works
 
 1. Install the APK
 2. On first launch, the app downloads the quantized model (~2.5GB) from Hugging Face
-3. Once downloaded, everything runs locally on-device
-4. The model is cached — subsequent launches are instant
+3. The model loads into memory (takes ~15-30 seconds)
+4. Chat away — everything runs locally on your phone's CPU
+5. The model is cached — subsequent launches skip the download
 
 ## Project Structure
 
 ```
 qwen3-android-app/
+├── llama.cpp/                          # Inference engine (git submodule)
 ├── app/src/main/
+│   ├── cpp/
+│   │   ├── CMakeLists.txt              # Native build config
+│   │   └── llama-jni.cpp               # JNI bridge (C++ ↔ Kotlin)
 │   ├── java/com/example/qwen3chat/
-│   │   ├── MainActivity.kt      # Chat UI and download flow
-│   │   ├── ChatAdapter.kt       # RecyclerView adapter
-│   │   ├── ChatMessage.kt       # Message data class
-│   │   └── QwenModel.kt         # Model download and inference
-│   ├── res/                     # Layouts, drawables, themes
+│   │   ├── MainActivity.kt             # Chat UI, download + loading flow
+│   │   ├── ChatAdapter.kt              # RecyclerView adapter
+│   │   ├── ChatMessage.kt              # Message data class
+│   │   ├── LlamaEngine.kt              # Native method declarations
+│   │   └── QwenModel.kt                # Model download, loading, and inference
+│   ├── res/                            # Layouts, drawables, themes
 │   └── AndroidManifest.xml
 ├── build.gradle.kts
 └── settings.gradle.kts
@@ -36,13 +43,24 @@ qwen3-android-app/
 ## Building & Installing
 
 ### Prerequisites
-- Android Studio (or just the Android SDK command-line tools)
+- Android Studio (with NDK and CMake installed via SDK Manager)
 - JDK 17+
+
+### Clone with submodules
+
+```bash
+git clone --recurse-submodules https://github.com/dankphael/experiment.git
+cd experiment/qwen3-android-app
+```
+
+If you already cloned without `--recurse-submodules`:
+```bash
+git submodule update --init --recursive
+```
 
 ### Build the APK
 
 ```bash
-cd qwen3-android-app
 ./gradlew assembleDebug
 ```
 
@@ -66,19 +84,20 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 3. Click the **Run** button
 
 ### First launch
-The app will download the model (~2.5GB) over WiFi on first launch. After that it works fully offline.
+The app will download the model (~2.5GB) over WiFi on first launch, then load it into memory. After that it works fully offline.
 
 ## Model
 
-Uses [Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled](https://huggingface.co/Jackrong/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-GGUF) in Q4_K_M quantization (GGUF format). Downloaded to the app's internal storage on first launch.
+Uses [Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled](https://huggingface.co/Jackrong/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-GGUF) in Q4_K_M quantization (GGUF format, ~2.5GB).
 
-## Next Steps
+Inference runs on-device via llama.cpp compiled for ARM64. No GPU required — runs on CPU with automatic thread detection.
 
-The app currently has a placeholder for inference. To enable actual model execution, integrate one of:
+## Requirements
 
-1. **MLC LLM** — Best mobile performance, supports GGUF ([mlc.ai/mlc-llm](https://mlc.ai/mlc-llm/))
-2. **llama.cpp** — Mature and well-tested, requires NDK ([github.com/ggerganov/llama.cpp](https://github.com/ggerganov/llama.cpp))
-3. **MediaPipe LLM Inference** — Google's official solution, easy integration
+- Android 8.0+ (API 26)
+- ARM64 device (virtually all modern Android phones)
+- ~4GB free storage (for the model)
+- 6GB+ RAM recommended
 
 ## Troubleshooting
 
@@ -86,13 +105,14 @@ The app currently has a placeholder for inference. To enable actual model execut
 - Check your internet connection — the model is ~2.5GB
 - Restart the app to resume the download from where it left off
 
-### App crashes on launch
-- Ensure at least 4GB of free storage on your device
-- Check logcat for `QwenModel` errors
+### "Loading model..." takes too long
+- First load takes 15-30 seconds depending on your phone
+- Make sure you have enough free RAM (close other apps)
 
-### Out of memory during inference
+### App crashes or out of memory
 - Close other apps to free RAM
-- Devices with 6GB+ RAM recommended
+- Devices with less than 6GB RAM may struggle with 4B models
+- Check logcat for `LlamaJNI` or `QwenModel` errors
 
 ## License
 
