@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "Qwen3Chat"
 include(":app")
-include(":model")

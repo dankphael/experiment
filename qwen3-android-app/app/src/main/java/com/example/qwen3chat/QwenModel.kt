@@ -2,126 +2,104 @@ package com.example.qwen3chat
 
 import android.content.Context
 import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 
-/**
- * QwenModel - Wrapper for running quantized Qwen3-4B model on Android
- * 
- * This class handles loading and inference with a quantized version of Qwen3-4B.
- * For actual implementation, you would integrate with:
- * - MLC LLM (https://mlc.ai/mlc-llm/)
- * - llama.cpp Android bindings
- * - MediaPipe LLM Inference
- * - Or custom JNI bindings to a C++ inference engine
- * 
- * The model file should be placed in app/src/main/assets/ before building.
- * It will be automatically bundled into the APK and copied to internal storage on first launch.
- * Recommended quantization: Q4_K_M or Q5_K_M (GGUF format) for best balance of quality and size.
- */
 class QwenModel(private val context: Context) {
 
     companion object {
         private const val TAG = "QwenModel"
-        private const val MODEL_FILE_NAME = "qwen3-4b-q4_k_m.gguf"
-        private const val MODEL_ASSET_PATH = "qwen3-4b-q4_k_m.gguf"
+        private const val MODEL_FILE_NAME = "qwen3.5-4b-q4_k_m.gguf"
+
+        private const val MODEL_DOWNLOAD_URL = "https://huggingface.co/Jackrong/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-GGUF/resolve/main/Qwen3.5-4B-Claude-4.6-Opus-Reasoning-Distilled-Q4_K_M.gguf"
     }
 
     private var modelLoaded = false
     private var modelPath: String? = null
 
-    init {
-        loadModel()
+    fun isModelDownloaded(): Boolean {
+        val modelFile = File(context.filesDir, MODEL_FILE_NAME)
+        return modelFile.exists() && modelFile.length() > 0
     }
 
-    /**
-     * Load the quantized Qwen3-4B model from assets
-     * Copies from APK assets to internal storage on first launch
-     */
-    private fun loadModel() {
-        try {
-            val modelFile = File(context.filesDir, MODEL_FILE_NAME)
-            
-            // If model doesn't exist in internal storage, copy from assets
-            if (!modelFile.exists()) {
-                Log.i(TAG, "Model not found in internal storage, copying from assets...")
-                copyModelFromAssets(modelFile)
-            }
-            
-            if (!modelFile.exists()) {
-                Log.e(TAG, "Model file not found after copying from assets!")
-                return
-            }
-
-            modelPath = modelFile.absolutePath
-            modelLoaded = true
-            Log.i(TAG, "Model loaded successfully from: $modelPath")
-            
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load model", e)
-            modelLoaded = false
+    fun loadModel() {
+        val modelFile = File(context.filesDir, MODEL_FILE_NAME)
+        if (!modelFile.exists()) {
+            Log.e(TAG, "Model file not found. Call downloadModel() first.")
+            return
         }
+        modelPath = modelFile.absolutePath
+        modelLoaded = true
+        Log.i(TAG, "Model loaded successfully from: $modelPath")
     }
 
-    /**
-     * Copy the model file from APK assets to internal storage
-     * This runs once on first launch
-     */
-    private fun copyModelFromAssets(targetFile: File) {
-        context.assets.open(MODEL_ASSET_PATH).use { input ->
-            FileOutputStream(targetFile).use { output ->
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                var totalBytesRead = 0L
-                
-                Log.i(TAG, "Copying model from assets to internal storage...")
-                
+    fun downloadModel(onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit) {
+        val modelFile = File(context.filesDir, MODEL_FILE_NAME)
+        val partialFile = File(context.filesDir, "$MODEL_FILE_NAME.part")
+
+        val client = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.MINUTES)
+            .build()
+
+        val requestBuilder = Request.Builder().url(MODEL_DOWNLOAD_URL)
+
+        // Support resuming a partial download
+        if (partialFile.exists() && partialFile.length() > 0) {
+            requestBuilder.header("Range", "bytes=${partialFile.length()}-")
+            Log.i(TAG, "Resuming download from ${partialFile.length()} bytes")
+        }
+
+        val response = client.newCall(requestBuilder.build()).execute()
+
+        if (!response.isSuccessful && response.code != 206) {
+            throw RuntimeException("Download failed: HTTP ${response.code}")
+        }
+
+        val body = response.body ?: throw RuntimeException("Empty response body")
+
+        val isResuming = response.code == 206
+        val contentLength = body.contentLength()
+        val resumedBytes = if (isResuming) partialFile.length() else 0L
+        val totalBytes = if (contentLength > 0) contentLength + resumedBytes else -1L
+
+        FileOutputStream(partialFile, isResuming).use { output ->
+            val buffer = ByteArray(8192)
+            var bytesRead: Int
+            var downloaded = resumedBytes
+
+            body.byteStream().use { input ->
                 while (input.read(buffer).also { bytesRead = it } != -1) {
                     output.write(buffer, 0, bytesRead)
-                    totalBytesRead += bytesRead
-                    
-                    // Log progress every 100MB
-                    if (totalBytesRead % (100 * 1024 * 1024) < 8192) {
-                        Log.i(TAG, "Copied ${totalBytesRead / 1024 / 1024} MB...")
-                    }
+                    downloaded += bytesRead
+                    onProgress(downloaded, totalBytes)
                 }
             }
         }
-        
-        Log.i(TAG, "Model copied successfully from assets")
+
+        partialFile.renameTo(modelFile)
+        Log.i(TAG, "Model downloaded successfully")
     }
 
-    /**
-     * Generate a response for the given input prompt
-     */
     fun generate(prompt: String): String {
         if (!modelLoaded) {
-            return "Model not loaded. Please ensure the model file exists in assets/ and rebuild the APK."
+            return "Model not loaded. Please wait for the download to complete."
         }
 
         try {
-            // Format the prompt for Qwen3
             val formattedPrompt = formatPrompt(prompt)
-            
-            // Call native inference
-            // val response = nativeGenerate(formattedPrompt, maxTokens = 512, temperature = 0.7f)
-            
-            // For now, return a placeholder response
-            // Replace this with actual native call when integrating with llama.cpp or MLC LLM
+
             return generatePlaceholderResponse(prompt)
-            
         } catch (e: Exception) {
             Log.e(TAG, "Error generating response", e)
             return "Error: ${e.message}"
         }
     }
 
-    /**
-     * Format the prompt according to Qwen3's chat template
-     */
     private fun formatPrompt(userMessage: String): String {
-        // Qwen3 uses a specific chat template
-        // This is a simplified version - adjust based on the actual model's requirements
         return """<|im_start|>system
 You are Qwen3-4B, a helpful AI assistant.<|im_end|>
 <|im_start|>user
@@ -130,34 +108,18 @@ $userMessage<|im_end|>
 """.trimIndent()
     }
 
-    /**
-     * Placeholder response generator
-     * Replace with actual native inference when integrated
-     */
     private fun generatePlaceholderResponse(prompt: String): String {
         return """This is a placeholder response. To enable actual Qwen3-4B inference:
 
-1. The model file has been bundled inside the APK!
-
-2. Now integrate with an inference engine:
+1. Integrate with an inference engine:
    - Option A: MLC LLM (recommended for mobile) - https://mlc.ai/mlc-llm/
    - Option B: llama.cpp with Android NDK
    - Option C: MediaPipe LLM Inference API
 
-3. Implement native methods in C++ and expose via JNI
+2. Implement native methods in C++ and expose via JNI
 
 Your message was: "$prompt"
 
-The app has the model bundled. Next step: integrate a GGUF inference engine!""".trimIndent()
+The model has been downloaded. Next step: integrate a GGUF inference engine!""".trimIndent()
     }
-
-    /**
-     * Native method to load the model (to be implemented with JNI)
-     */
-    // private external fun nativeLoadModel(modelPath: String): Boolean
-
-    /**
-     * Native method to generate text (to be implemented with JNI)
-     */
-    // private external fun nativeGenerate(prompt: String, maxTokens: Int, temperature: Float): String
 }

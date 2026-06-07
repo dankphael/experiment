@@ -40,10 +40,6 @@ android {
         viewBinding = true
     }
     
-    // Disable compression for GGUF model files to support large files (>100MB)
-    aaptOptions {
-        noCompress("gguf")
-    }
 }
 
 dependencies {
